@@ -3,19 +3,10 @@ add_library(${PROJECT_NAME}_VIIICommon INTERFACE)
 #        <variant>
 #        <concepts>
 #        )
-if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
-    target_compile_options(${PROJECT_NAME}_VIIICommon
-            INTERFACE "-stdlib=libc++"
-            #            INTERFACE "-march=native"
-            INTERFACE "-fexperimental-library" ##new in clang15 for things like std::ranges and std::format
-            )
-    target_link_options(${PROJECT_NAME}_VIIICommon
-            INTERFACE "-stdlib=libc++"
-            INTERFACE "-fexperimental-library"
-            INTERFACE "-v"
-            ##            INTERFACE "-fuse-ld=lld"
-            ##            INTERFACE "-Wl"
-            ) #,--gdb-index
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+   AND CMAKE_SYSTEM_NAME STREQUAL "Linux")    
+    add_compile_options(INTERFACE -stdlib=libstdc++)
+    add_link_options(INTERFACE -stdlib=libstdc++)
     target_compile_features(${PROJECT_NAME}_VIIICommon
             INTERFACE cxx_std_23
             INTERFACE cxx_std_20)
