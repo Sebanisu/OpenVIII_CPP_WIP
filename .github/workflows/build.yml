@@ -78,7 +78,7 @@ jobs:
           -DCMAKE_CXX_COMPILER=clang++-19
 
       - name: Build (keep going after errors)
-        run: cmake --build .build --verbose -- -k
+        run: cmake --build .build --verbose -- -k 0
 
   linux-build:
     needs: prepare
