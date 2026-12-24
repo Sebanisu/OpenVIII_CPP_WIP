@@ -1,0 +1,220 @@
+name: OpenVIII
+
+run-name: 1.1.${{ github.run_number }}
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["*"]
+    paths-ignore: ['**/*.md', 'docs/**', 'raw_docs/**']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', 'raw_docs/**']
+
+env:
+  _RELEASE_NAME: OpenVIII
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-cache
+
+jobs:
+  prepare:
+    # replaces AppVeyor's skip_commits
+    if: "!contains(github.event.head_commit.message, 'UPDATE_DOCS')"
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.vars.outputs.version }}
+    steps:
+      - id: vars
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "canary" ]]; then
+            VERSION="$GITHUB_REF_NAME"
+          else
+            VERSION="1.1.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  linux-build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: gcc:16
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y cmake ninja-build git curl zip unzip tar pkg-config
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Prepare vcpkg
+        run: |
+          git config --global --add safe.directory '*'
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-linux-gcc16-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-linux-gcc16-
+
+      - name: Configure
+        run: >
+          cmake -G Ninja -B .build -S .
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_TESTING=ON
+          -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake
+          -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+
+      - name: Build
+        run: cmake --build .build --verbose
+
+      - name: Test
+        run: ctest --test-dir .build --output-on-failure --no-tests=error
+
+      - name: Package command line apps
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p .dist/apps
+          find .build/bin -maxdepth 1 -type f -executable ! -iname '*test*' -exec cp {} .dist/apps/ \;
+          cp LICENSE .dist/apps/
+          [ "$(ls .dist/apps | wc -l)" -gt 1 ] || { echo "No apps found in .build/bin"; exit 1; }
+          tar -czf ".dist/${_RELEASE_NAME}-${VERSION}-linux-x64.tar.gz" -C .dist/apps .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-apps
+          path: .dist/*.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+
+  windows-build:
+    needs: prepare
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Set Git config
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Prepare vcpkg
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-windows-x64-static-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-windows-x64-static-
+
+      - name: Configure, build, test
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSDIR=%%i"
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "VCPKG_ROOT="
+          cmake -G Ninja -B .build -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static || exit /b 1
+          cmake --build .build --verbose || exit /b 1
+          ctest --test-dir .build --output-on-failure --no-tests=error || exit /b 1
+
+      - name: Package command line apps
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force .dist\apps | Out-Null
+          $apps = @(Get-ChildItem .build\bin\*.exe | Where-Object Name -NotLike '*test*')
+          if ($apps.Count -eq 0) { throw "No apps found in .build\bin" }
+          $apps | Copy-Item -Destination .dist\apps
+          Get-ChildItem .build\bin\*.dll | Copy-Item -Destination .dist\apps
+          Copy-Item LICENSE .dist\apps
+          Compress-Archive .dist\apps\* ".dist\$env:_RELEASE_NAME-$env:VERSION-windows-x64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-apps
+          path: .dist/*.zip
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Upload vcpkg logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vcpkg-logs-windows
+          path: vcpkg/buildtrees/**/*.log
+
+  release:
+    needs: [prepare, linux-build, windows-build]
+    # main and tags only; pull requests keep the build artifacts above
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IS_CANARY: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/tags/canary' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*-apps"
+          path: .dist
+          merge-multiple: true
+
+      - name: Find previous version tag
+        id: prev
+        run: |
+          TAG=$(git tag --sort=-v:refname | grep -E '^v?[0-9]+(\.[0-9]+){1,3}$' | grep -vx "$GITHUB_REF_NAME" | head -n1 || true)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Move canary tag
+        if: env.IS_CANARY == 'true'
+        run: |
+          git tag -f canary "$GITHUB_SHA"
+          git push -f origin refs/tags/canary
+
+      - name: Publish canary
+        if: env.IS_CANARY == 'true'
+        uses: ncipollo/release-action@v1
+        with:
+          tag: canary
+          name: "${{ env.VERSION }}-canary"
+          artifacts: ".dist/*.zip,.dist/*.tar.gz"
+          allowUpdates: true
+          removeArtifacts: true
+          prerelease: true
+          body: |
+            Automatic canary build of the command line apps. Not tested by hand; use at your own risk.
+            [Documentation](https://sebanisu.github.io/OpenVIII_CPP_WIP/applications.html)
+
+      - name: Publish stable
+        if: env.IS_CANARY == 'false'
+        uses: ncipollo/release-action@v1
+        with:
+          name: ${{ env.VERSION }}
+          artifacts: ".dist/*.zip,.dist/*.tar.gz"
+          allowUpdates: true
+          removeArtifacts: true
+          makeLatest: true
+          generateReleaseNotes: true
+          generateReleaseNotesPreviousTag: ${{ steps.prev.outputs.tag }}
