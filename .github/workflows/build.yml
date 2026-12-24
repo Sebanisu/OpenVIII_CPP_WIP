@@ -170,7 +170,7 @@ jobs:
           key: vcpkg-windows-x64-static-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-windows-x64-static-
 
-            - name: Locate Visual Studio
+      - name: Locate Visual Studio
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
