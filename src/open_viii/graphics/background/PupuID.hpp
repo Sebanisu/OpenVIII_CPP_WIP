@@ -7,6 +7,7 @@
 #include "color/Color32.hpp"
 #include "TileCommon.hpp"
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <compare>
 #include <cstdlib>
