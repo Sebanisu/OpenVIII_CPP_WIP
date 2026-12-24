@@ -49,7 +49,7 @@ jobs:
       - name: Install dependencies
         run: |
           apt-get update
-          apt-get install -y ninja-build g++-14 clang-19 clang-tools-19
+          apt-get install -y ninja-build clang-19 clang-tools-19
 
       - name: Prepare vcpkg
         run: |
