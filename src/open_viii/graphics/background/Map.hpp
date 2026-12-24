@@ -655,29 +655,6 @@ public:
   {}
 
   /**
-   * @brief Constructs a `Map` from various integral types and a buffer.
-   *
-   * This constructor allows for flexible parameter passing by converting
-   * integral types to `MimType` and using a `std::span` to reference the raw
-   * tile data.
-   *
-   * @tparam T Integral type convertible to `MimType`.
-   * @param mim_type The MIM type value.
-   * @param buffer A span containing the raw tile data.
-   * @param sort_remove Whether to sort and remove redundant tiles (default:
-   * true).
-   * @param shift Whether to shift the tiles to the origin after loading
-   * (default: true).
-   */
-  Map(
-    std::integral auto        &&mim_type,
-    const std::span<const char> buffer,
-    bool                        sort_remove = true,
-    bool                        shift       = true)
-    : Map(static_cast<MimType>(mim_type), buffer, sort_remove, shift)
-  {}
-
-  /**
    * @brief Constructs a `Map` using a tile-generating function.
    *
    * The function is repeatedly called to generate tiles until it returns

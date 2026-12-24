@@ -4,6 +4,7 @@
 #ifndef VIIIARCHIVE_MAKE_CONTAINER_HPP
 #define VIIIARCHIVE_MAKE_CONTAINER_HPP
 #include "open_viii/Concepts.hpp"
+#include <utility>
 namespace open_viii::tools {
 template<has_reserve containerT, typename fillT>
   requires requires(containerT c, fillT t) { c.emplace_back(t()); }
@@ -13,7 +14,7 @@ containerT
   containerT data{};
   data.reserve(size);
   while (size-- != 0) {
-    data.template emplace_back(filler());
+    data.emplace_back(filler());
   }
   return data;
 }
@@ -23,7 +24,7 @@ containerT
 {
   containerT data{};
   data.reserve(sizeof...(rest));
-  (data.template emplace_back(std::forward(rest)), ...);
+  (data.emplace_back(std::forward<decltype(rest)>(rest)), ...);
   return data;
 }
 }// namespace open_viii::tools
