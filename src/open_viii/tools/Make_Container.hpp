@@ -24,7 +24,7 @@ containerT
 {
   containerT data{};
   data.reserve(sizeof...(rest));
-  (data.emplace_back(std::forward<decltype(rest)>(rest));, ...);
+  (data.emplace_back(std::forward<decltype(rest)>(rest)), ...);
   return data;
 }
 }// namespace open_viii::tools
