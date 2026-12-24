@@ -82,6 +82,9 @@ jobs:
       - name: Build (keep going after errors)
         run: cmake --build .build --verbose -- -k 0
 
+      - name: Test
+        run: ctest --test-dir .build --output-on-failure --no-tests=error
+
   linux-build:
     needs: prepare
     runs-on: ubuntu-latest
