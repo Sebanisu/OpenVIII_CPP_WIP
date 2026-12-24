@@ -4,12 +4,14 @@ add_library(${PROJECT_NAME}_VIIICommon INTERFACE)
 #        <concepts>
 #        )
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang"
-   AND CMAKE_SYSTEM_NAME STREQUAL "Linux")    
-    add_compile_options(INTERFACE -stdlib=libstdc++)
-    add_link_options(INTERFACE -stdlib=libstdc++)
+   AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_compile_options(-stdlib=libstdc++)
+    add_link_options(-stdlib=libstdc++)
+
     target_compile_features(${PROJECT_NAME}_VIIICommon
-            INTERFACE cxx_std_23
-            INTERFACE cxx_std_20)
+        INTERFACE cxx_std_23
+        INTERFACE cxx_std_20
+    )
 endif ()
 add_subdirectory(archive)
 add_subdirectory(graphics)
