@@ -36,7 +36,8 @@ jobs:
   # Experimental: shows what Clang reports. Its output is never released.
   linux-clang:
     needs: prepare
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    container: gcc:16
     continue-on-error: true   # failure won't fail the run
     timeout-minutes: 120
     steps:
@@ -169,32 +170,37 @@ jobs:
           key: vcpkg-windows-x64-static-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-windows-x64-static-
 
-      - name: Load MSVC x64 environment
+            - name: Locate Visual Studio
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          # export to GITHUB_ENV so that later steps keep it
-          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
-            $name, $value = $_ -split '=', 2
-            if ($name -and [Environment]::GetEnvironmentVariable($name) -cne $value) {
-              "$name=$value" >> $env:GITHUB_ENV
-            }
+
+          if (-not $vs) {
+            throw "Visual Studio installation not found"
           }
-          "VCPKG_ROOT=" >> $env:GITHUB_ENV
+
+          "VSDIR=$vs" >> $env:GITHUB_ENV
 
       - name: Configure
-        run: >
-          cmake -G Ninja -B .build -S .
-          -DCMAKE_BUILD_TYPE=Release
-          -DBUILD_TESTING=ON
-          -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake
-          -DVCPKG_TARGET_TRIPLET=x64-windows-static
+        shell: cmd
+        run: |
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "VCPKG_ROOT="
+          cmake -G Ninja -B .build -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static || exit /b 1
 
       - name: Build
-        run: cmake --build .build --verbose
+        shell: cmd
+        run: |
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "VCPKG_ROOT="
+          cmake --build .build --verbose || exit /b 1
 
       - name: Test
-        run: ctest --test-dir .build --output-on-failure --no-tests=error
+        shell: cmd
+        run: |
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "VCPKG_ROOT="
+          ctest --test-dir .build --output-on-failure --no-tests=error || exit /b 1
 
       - name: Package command line apps
         shell: pwsh
