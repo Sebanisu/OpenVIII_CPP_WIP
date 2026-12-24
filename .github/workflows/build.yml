@@ -33,6 +33,52 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+  # Experimental: shows what Clang reports. Its output is never released.
+  linux-clang:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    continue-on-error: true   # failure won't fail the run
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-14 clang-19 clang-tools-19
+
+      - name: Prepare vcpkg
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-linux-clang19-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-linux-clang19-
+
+      - name: Check Clang standard library
+        run: |
+          clang++-19 -v -E -x c++ /dev/null
+          printf '#include <cstddef>\n#include <concepts>\n#include <stacktrace>\n' | \
+            clang++-19 -std=c++23 -x c++ -fsyntax-only -
+
+      - name: Configure
+        run: >
+          cmake -G Ninja -B .build -S .
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_TESTING=ON
+          -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake
+          -DCMAKE_C_COMPILER=clang-19
+          -DCMAKE_CXX_COMPILER=clang++-19
+
+      - name: Build (keep going after errors)
+        run: cmake --build .build --verbose -- -k
+
   linux-build:
     needs: prepare
     runs-on: ubuntu-latest
@@ -123,15 +169,32 @@ jobs:
           key: vcpkg-windows-x64-static-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-windows-x64-static-
 
-      - name: Configure, build, test
-        shell: cmd
+      - name: Load MSVC x64 environment
+        shell: pwsh
         run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSDIR=%%i"
-          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          set "VCPKG_ROOT="
-          cmake -G Ninja -B .build -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static || exit /b 1
-          cmake --build .build --verbose || exit /b 1
-          ctest --test-dir .build --output-on-failure --no-tests=error || exit /b 1
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          # export to GITHUB_ENV so that later steps keep it
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            $name, $value = $_ -split '=', 2
+            if ($name -and [Environment]::GetEnvironmentVariable($name) -cne $value) {
+              "$name=$value" >> $env:GITHUB_ENV
+            }
+          }
+          "VCPKG_ROOT=" >> $env:GITHUB_ENV
+
+      - name: Configure
+        run: >
+          cmake -G Ninja -B .build -S .
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_TESTING=ON
+          -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake
+          -DVCPKG_TARGET_TRIPLET=x64-windows-static
+
+      - name: Build
+        run: cmake --build .build --verbose
+
+      - name: Test
+        run: ctest --test-dir .build --output-on-failure --no-tests=error
 
       - name: Package command line apps
         shell: pwsh
